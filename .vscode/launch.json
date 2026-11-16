@@ -1,0 +1,40 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug API locally",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "cwd": "${workspaceFolder}/ai-engineer",
+      "env": {
+        "DATABASE_URL": "postgresql://billforge:billforge@localhost:5432/billforge",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11435",
+        "EMBEDDING_BASE_URL": "http://localhost:8002"
+      },
+      "justMyCode": true
+    },
+    {
+      "name": "Attach to API in Docker",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "localhost",
+        "port": 5678
+      },
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}/ai-engineer",
+          "remoteRoot": "/app"
+        }
+      ]
+    }
+  ]
+}

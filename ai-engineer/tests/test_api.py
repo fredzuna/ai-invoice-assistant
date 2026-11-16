@@ -7,6 +7,7 @@ from app.agent.loop import MAX_ITERATIONS, run_agent
 from app.agent.tools import (
     IssueCreditArgs,
     LookupInvoiceArgs,
+    create_agent_tools,
     execute_tool,
     tool_schemas,
 )
@@ -142,6 +143,21 @@ def test_chunker_keeps_all_text() -> None:
         assert paragraph in joined
     assert any(table in chunk for chunk in chunks), "a table must never be split"
     assert set(text.split()) <= set(joined.split())
+
+
+async def test_create_agent_tools_accepts_intent_mapping(
+    seeded: AsyncConnectionPool,
+) -> None:
+    tools = create_agent_tools(
+        seeded,
+        "acme",
+        billing_service=BillingService(seeded),
+        allowed_tools={
+            Intent.INVOICE: ("lookup_invoice",),
+            Intent.CREDIT: ("issue_credit",),
+        },
+    )
+    assert [tool.name for tool in tools] == ["lookup_invoice", "issue_credit"]
 
 
 async def test_tool_schemas_are_validated(

@@ -107,41 +107,91 @@ def tool_schemas(names: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
     return schemas
 
 
+def _create_lookup_invoice_tool(
+    pool: AsyncConnectionPool, tenant_id: str
+) -> StructuredTool:
+    async def invoke(invoice_id: str) -> str:
+        result = await lookup_invoice(
+            pool,
+            tenant_id,
+            LookupInvoiceArgs(invoice_id=invoice_id),
+        )
+        return json.dumps(result)
+
+    return StructuredTool.from_function(
+        coroutine=invoke,
+        name="lookup_invoice",
+        description="Look up an invoice of the current tenant by id.",
+        args_schema=LookupInvoiceArgs,
+    )
+
+
+def _create_issue_credit_tool(
+    billing_service: BillingService,
+    tenant_id: str,
+    idempotency_key: str | None,
+) -> StructuredTool:
+    async def invoke(
+        invoice_id: str,
+        amount_cents: int,
+        reason: str,
+        confirmed: bool = False,
+    ) -> str:
+        result = await issue_credit(
+            billing_service,
+            tenant_id,
+            IssueCreditArgs(
+                invoice_id=invoice_id,
+                amount_cents=amount_cents,
+                reason=reason,
+                confirmed=confirmed,
+            ),
+            idempotency_key,
+        )
+        return json.dumps(result)
+
+    return StructuredTool.from_function(
+        coroutine=invoke,
+        name="issue_credit",
+        description=(
+            "Issue a credit on an invoice of the current tenant. "
+            "Requires customer confirmation."
+        ),
+        args_schema=IssueCreditArgs,
+    )
+
+
 def create_agent_tools(
     pool: AsyncConnectionPool,
     tenant_id: str,
     *,
     billing_service: BillingService,
-    allowed_tools: tuple[str, ...],
+    allowed_tools: tuple[str, ...] | list[str] | dict[Any, tuple[str, ...]] | None,
     idempotency_key: str | None = None,
 ) -> list[StructuredTool]:
-    def create_tool(name: str, args_model: type[BaseModel], description: str) -> StructuredTool:
-        async def invoke(**arguments: Any) -> str:
-            result = await execute_tool(
-                pool,
-                tenant_id,
-                name,
-                arguments,
-                billing_service=billing_service,
-                idempotency_key=idempotency_key,
-                allowed_tools=allowed_tools,
-            )
-            return json.dumps(result)
-
-        return StructuredTool.from_function(
-            coroutine=invoke,
-            name=name,
-            description=description,
-            args_schema=args_model,
+    if isinstance(allowed_tools, dict):
+        tool_names = tuple(
+            tool_name
+            for tools_for_intent in allowed_tools.values()
+            for tool_name in tools_for_intent
         )
+    elif allowed_tools is None:
+        tool_names = ()
+    else:
+        tool_names = tuple(allowed_tools)
 
     tools: list[StructuredTool] = []
-    for name in allowed_tools:
-        tool = TOOLS.get(name)
-        if tool is None:
-            continue
-        args_model, _, description = tool
-        tools.append(create_tool(name, args_model, description))
+    for name in tool_names:
+        if name == "lookup_invoice":
+            tools.append(_create_lookup_invoice_tool(pool, tenant_id))
+        elif name == "issue_credit":
+            tools.append(
+                _create_issue_credit_tool(
+                    billing_service,
+                    tenant_id,
+                    idempotency_key,
+                )
+            )
     return tools
 
 

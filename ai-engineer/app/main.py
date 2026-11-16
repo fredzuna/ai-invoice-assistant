@@ -18,8 +18,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     app.state.pool = await create_pool(settings.database_url, max_size=settings.db_pool_max_size)
     model = ChatOllama(
-        model=settings.llm_model,
-        base_url=settings.ollama_base_url,
+        #model=settings.llm_model,
+        #base_url=settings.ollama_base_url,
+        model="llama3.2",
+        base_url="http://172.19.176.1:11434",
         temperature=0,
         async_client_kwargs={"timeout": settings.llm_timeout_s},
     )
