@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, HTTPException
 from psycopg_pool import AsyncConnectionPool
 
+from app.agent.knowledge import KNOWLEDGE_SYSTEM_PROMPT, generate_knowledge_answer
 from app.agent.loop import run_agent
 from app.clients.embeddings import EmbeddingClient
 from app.clients.errors import UpstreamError
@@ -45,6 +46,26 @@ async def answer_question(
         idempotency_key=idempotency_key or str(uuid4()),
     )
     return AskResponse(answer=result.answer, sources=_unique_sources(result.sources))
+
+
+async def answer_knowledge_question(
+    body: AskRequest,
+    pool: AsyncConnectionPool,
+    llm: LLMClient,
+    embedder: EmbeddingClient,
+) -> AskResponse:
+    answer, chunks = await generate_knowledge_answer(
+        pool=pool,
+        embedder=embedder,
+        llm=llm,
+        tenant_id=body.tenant_id,
+        question=body.question,
+        messages=[
+            {"role": "system", "content": KNOWLEDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": f"Customer question:\n{body.question}"},
+        ],
+    )
+    return AskResponse(answer=answer, sources=_unique_sources(chunks))
 
 
 @router.post("/ask", response_model=AskResponse)

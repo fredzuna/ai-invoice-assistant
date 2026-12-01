@@ -58,12 +58,15 @@ the app's explicit upstream-error and retry behavior. `langgraph` classifies eac
 routes knowledge questions through tenant-scoped retrieval, and manages billing tool calls
 and model execution with a bounded number of iterations.
 
-## MCP tool
+## MCP tools
 
-The same support-question workflow is available as the `ask` MCP tool over Streamable
+The support-question workflow is available as the `ask` MCP tool over Streamable
 HTTP at `http://localhost:8000/mcp`. It accepts `tenant_id`, `question`, and an optional
-`idempotency_key`, and returns an answer with its knowledge sources. For VS Code, add this
-to `.vscode/mcp.json`:
+`idempotency_key`, and returns an answer with its knowledge sources.
+
+The `ask_knowledge` tool accepts `tenant_id` and `question` and answers using
+tenant-scoped knowledge sources only; it does not perform billing actions. For VS Code,
+add this to `.vscode/mcp.json`:
 
 ```json
 {

@@ -17,7 +17,10 @@ from ollama import ResponseError
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.intent import Intent, classify_intent
-from app.agent.knowledge import KNOWLEDGE_SYSTEM_PROMPT, knowledge_context
+from app.agent.knowledge import (
+    KNOWLEDGE_SYSTEM_PROMPT,
+    generate_knowledge_answer,
+)
 from app.agent.prompts import build_messages
 from app.agent.tools import create_agent_tools
 from app.clients.embeddings import EmbeddingClient
@@ -26,7 +29,6 @@ from app.clients.llm import LLMClient
 from app.middleware.metrics import record_llm_call, record_tokens
 from app.rag.search import RetrievedChunk
 from app.services.billing import BillingService
-from app.services.knowledge import retrieve_knowledge
 
 MAX_ITERATIONS = 3
 MAX_TOOL_CALLS_PER_ITERATION = 4
@@ -120,19 +122,16 @@ async def run_agent(
         }
 
     async def generate_knowledge_response(state: AgentState) -> dict[str, Any]:
-        chunks = await retrieve_knowledge(
-            pool,
-            embedder,
-            state["tenant_id"],
-            state["question"],
+        answer, chunks = await generate_knowledge_answer(
+            pool=pool,
+            embedder=embedder,
+            llm=llm,
+            tenant_id=state["tenant_id"],
+            question=state["question"],
+            messages=state["messages"],
         )
-        messages = [
-            *state["messages"],
-            {"role": "user", "content": knowledge_context(chunks)},
-        ]
-        response = await llm.chat(messages)
         return {
-            "messages": [AIMessage(content=response.content)],
+            "messages": [AIMessage(content=answer)],
             "iterations": 1,
             "chunks": chunks,
         }

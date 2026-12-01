@@ -10,7 +10,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import ValidationError
 
 from app.clients.errors import UpstreamError
-from app.routers.ask import answer_question
+from app.routers.ask import answer_knowledge_question, answer_question
 from app.schemas import AskRequest
 
 
@@ -42,6 +42,30 @@ def create_mcp_server(app: FastAPI) -> MCPServer:
                 llm=application.state.llm,
                 embedder=application.state.embedder,
                 idempotency_key=idempotency_key,
+            )
+        except UpstreamError as exc:
+            raise RuntimeError("model service unavailable") from exc
+        return result.model_dump(mode="json")
+
+    @server.tool()
+    async def ask_knowledge(
+        ctx: Context,
+        tenant_id: str,
+        question: str,
+    ) -> dict[str, Any]:
+        """Answer a tenant-scoped question using knowledge sources only."""
+        try:
+            body = AskRequest(tenant_id=tenant_id, question=question)
+        except ValidationError as exc:
+            raise ValueError("Invalid tenant_id or question") from exc
+
+        application = ctx.request_context.lifespan_context["app"]
+        try:
+            result = await answer_knowledge_question(
+                body=body,
+                pool=application.state.pool,
+                llm=application.state.llm,
+                embedder=application.state.embedder,
             )
         except UpstreamError as exc:
             raise RuntimeError("model service unavailable") from exc
