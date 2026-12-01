@@ -2,7 +2,30 @@ services:
   api:
     build: .
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${API_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgresql://billforge:billforge@postgres:5432/billforge
+      OLLAMA_BASE_URL: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+      EMBEDDING_BASE_URL: http://embedding-service:8002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      embedding-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp:
+    build: .
+    command: ["uvicorn", "app.mcp_main:app", "--host", "0.0.0.0", "--port", "8085"]
+    ports:
+      - "${MCP_PORT:-8085}:8085"
     environment:
       DATABASE_URL: postgresql://billforge:billforge@postgres:5432/billforge
       OLLAMA_BASE_URL: http://ollama:11434
@@ -16,11 +39,6 @@ services:
         condition: service_healthy
       embedding-service:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
 
   postgres:
     image: pgvector/pgvector:pg16

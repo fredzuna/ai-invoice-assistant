@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "billforge": {
+      "type": "http",
+      "url": "http://localhost:8085/mcp"
+    }
+  }
+}

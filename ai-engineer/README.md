@@ -18,7 +18,7 @@ database migrations, and load demo data:
 
 ```bash
 bin/setup.sh
-curl -s localhost:8000/v1/ask -H 'Content-Type: application/json' -d '{"tenant_id":"acme","question":"What is the refund policy for annual plans?"}'
+curl -s localhost:8080/v1/ask -H 'Content-Type: application/json' -d '{"tenant_id":"acme","question":"What is the refund policy for annual plans?"}'
 ```
 
 On Windows, run this from Git Bash, or enable Docker Desktop integration for your WSL
@@ -39,16 +39,21 @@ this project installed (`pip install -e .`), then run the same one-step setup:
 bin/setup.sh
 ```
 
-Open **Run and Debug**, select **FastAPI: Billforge Support Copilot**, and press
-**F5**. Set breakpoints in the app (for example, in `app/routers/ask.py`) and send
-a request to `http://localhost:8001/v1/ask`. The debug launcher uses port 8001
-so it can run alongside the default API port, and connects to the Compose Ollama
+Open **Run and Debug**, select **Run API and MCP locally**, and press **F5**.
+This starts FastAPI on port `8080` and MCP on port `8085` as separate processes.
+Set breakpoints in the app (for example, in `app/routers/ask.py`) and send
+a request to `http://localhost:8080/v1/ask`. Both launch configurations connect to the Compose Ollama
 container through `http://127.0.0.1:11435`. This avoids accidentally using a
 separate Ollama installation on the host. The Compose Ollama port is bound only
 to the local machine, as is the embedding service port used by the host-run
 debugger. The debugger also uses a Selector event loop on Windows for Psycopg
-compatibility. PostgreSQL, Ollama, the embedding service, and the Compose API
-stay in Docker.
+compatibility. PostgreSQL, Ollama, and the embedding service stay in Docker.
+If you already ran `bin/setup.sh`, stop the Compose API and MCP containers before
+launching both services locally to avoid port conflicts:
+
+```bash
+docker compose stop api mcp
+```
 
 **Save the output of `bin/bench.sh` before you change anything**: it is your latency and cost baseline. There are **10 tests** that run in CI and **must stay green**. If a change of yours breaks them, either fix them with good judgment or explain why the test was wrong. The embedding service remains a local simulation; no external API key is required.
 
@@ -60,9 +65,11 @@ and model execution with a bounded number of iterations.
 
 ## MCP tools
 
-The support-question workflow is available as the `ask` MCP tool over Streamable
-HTTP at `http://localhost:8000/mcp`. It accepts `tenant_id`, `question`, and an optional
-`idempotency_key`, and returns an answer with its knowledge sources.
+The API runs separately at `http://localhost:8080`, and the support-question
+workflow is available as the `ask` MCP tool over Streamable HTTP at
+`http://localhost:8085/mcp` from the standalone MCP service. It accepts
+`tenant_id`, `question`, and an optional `idempotency_key`, and returns an answer
+with its knowledge sources.
 
 The `ask_knowledge` tool accepts `tenant_id` and `question` and answers using
 tenant-scoped knowledge sources only; it does not perform billing actions. For VS Code,
@@ -73,11 +80,16 @@ add this to `.vscode/mcp.json`:
   "servers": {
     "billforge": {
       "type": "http",
-      "url": "http://localhost:8000/mcp"
+      "url": "http://localhost:8085/mcp"
     }
   }
 }
 ```
+
+Docker Compose starts FastAPI on port `8080` and the standalone MCP service on
+port `8085` by default. Override the host ports with `API_PORT` or `MCP_PORT` if
+needed. The API and MCP service are separate processes; the MCP service is only
+available at `http://localhost:8085/mcp`.
 
 The official `mcp` Python SDK is a runtime dependency because it implements the MCP
 protocol, Streamable HTTP transport, and tool input/output handling. MCP host validation

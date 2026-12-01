@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from mcp import Client
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.intent import Intent, classify_intent
@@ -12,6 +13,7 @@ from app.agent.tools import (
     tool_schemas,
 )
 from app.clients.embeddings import EmbeddingClient
+from app.main import app, mcp
 from app.rag.chunker import chunk_text
 from app.rag.ingest import DocumentIn, ingest_document
 from app.rag.search import TOP_K, search
@@ -30,6 +32,76 @@ async def test_ask_contract(client: httpx.AsyncClient) -> None:
     assert body["sources"], "expected at least one source"
     assert set(body["sources"][0]) == {"document_id", "title", "score"}
     assert all(s["document_id"].startswith("acme-") for s in body["sources"])
+
+
+async def test_mcp_ask_tool(
+    seeded: AsyncConnectionPool,
+    embedder: EmbeddingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app.state, "pool", seeded, raising=False)
+    monkeypatch.setattr(
+        app.state,
+        "llm",
+        llm_client(
+            lambda _: {
+                "role": "assistant",
+                "content": "Refunds are available within 30 days.",
+            }
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(app.state, "embedder", embedder, raising=False)
+
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool(
+            "ask",
+            {"tenant_id": "acme", "question": "What is the refund policy?"},
+        )
+        invalid_result = await mcp_client.call_tool(
+            "ask",
+            {"tenant_id": "ACME; DROP TABLE", "question": "What is the refund policy?"},
+        )
+
+    assert result.structured_content is not None
+    assert result.structured_content["answer"] == "Refunds are available within 30 days."
+    assert result.structured_content["sources"][0]["document_id"] == "acme-policy-001"
+    assert invalid_result.is_error
+
+
+async def test_mcp_ask_knowledge_tool(
+    seeded: AsyncConnectionPool,
+    embedder: EmbeddingClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app.state, "pool", seeded, raising=False)
+    monkeypatch.setattr(
+        app.state,
+        "llm",
+        llm_client(
+            lambda _: {
+                "role": "assistant",
+                "content": "Refunds are available within 30 days.",
+            }
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(app.state, "embedder", embedder, raising=False)
+
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool(
+            "ask_knowledge",
+            {"tenant_id": "acme", "question": "What is the refund policy?"},
+        )
+        invalid_result = await mcp_client.call_tool(
+            "ask_knowledge",
+            {"tenant_id": "ACME; DROP TABLE", "question": "What is the refund policy?"},
+        )
+
+    assert result.structured_content is not None
+    assert result.structured_content["answer"] == "Refunds are available within 30 days."
+    assert result.structured_content["sources"][0]["document_id"] == "acme-policy-001"
+    assert invalid_result.is_error
 
 
 async def test_agent_result_shape(

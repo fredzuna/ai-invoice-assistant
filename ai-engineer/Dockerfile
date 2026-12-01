@@ -12,5 +12,5 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install -e ".[dev]"
 COPY tests ./tests
 COPY data ./data
 
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 8080 8085
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

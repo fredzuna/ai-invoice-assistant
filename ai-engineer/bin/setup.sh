@@ -10,4 +10,4 @@ docker compose exec -T ollama ollama pull "$LLM_MODEL"
 docker compose run --rm --no-deps api python -m app.internal.migrate
 docker compose run --rm api python -m app.seed
 
-echo "Ready: http://localhost:${API_PORT:-8000}/health (model: $LLM_MODEL; demo data loaded)"
+echo "Ready: API http://localhost:${API_PORT:-8080}/health; MCP http://localhost:${MCP_PORT:-8085}/mcp (model: $LLM_MODEL; demo data loaded)"

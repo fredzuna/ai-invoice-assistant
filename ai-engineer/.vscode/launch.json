@@ -12,6 +12,35 @@
         "OLLAMA_BASE_URL": "http://127.0.0.1:11435"
       },
       "justMyCode": true
+    },
+    {
+      "name": "MCP: Billforge Support Copilot",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "app.mcp_main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8085"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11435"
+      },
+      "justMyCode": true
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Run API and MCP",
+      "configurations": [
+        "FastAPI: Billforge Support Copilot",
+        "MCP: Billforge Support Copilot"
+      ],
+      "stopAll": true
     }
   ]
 }

@@ -11,7 +11,27 @@
         "--host",
         "127.0.0.1",
         "--port",
-        "8000"
+        "8080"
+      ],
+      "cwd": "${workspaceFolder}/ai-engineer",
+      "env": {
+        "DATABASE_URL": "postgresql://billforge:billforge@localhost:5432/billforge",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:11435",
+        "EMBEDDING_BASE_URL": "http://localhost:8002"
+      },
+      "justMyCode": true
+    },
+    {
+      "name": "Debug MCP locally",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "app.mcp_main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8085"
       ],
       "cwd": "${workspaceFolder}/ai-engineer",
       "env": {
@@ -35,6 +55,16 @@
           "remoteRoot": "/app"
         }
       ]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Run API and MCP locally",
+      "configurations": [
+        "Debug API locally",
+        "Debug MCP locally"
+      ],
+      "stopAll": true
     }
   ]
 }

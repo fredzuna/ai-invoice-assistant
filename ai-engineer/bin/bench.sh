@@ -4,7 +4,7 @@
 # (read from the X-LLM-Calls / X-Embed-Calls / X-Tokens / X-Elapsed-Ms response headers).
 set -euo pipefail
 
-URL="${API_URL:-http://localhost:${API_PORT:-8000}}/v1/ask"
+URL="${API_URL:-http://localhost:${API_PORT:-8080}}/v1/ask"
 REQUESTS=20
 CONCURRENCY=8
 
