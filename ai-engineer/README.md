@@ -58,6 +58,31 @@ the app's explicit upstream-error and retry behavior. `langgraph` classifies eac
 routes knowledge questions through tenant-scoped retrieval, and manages billing tool calls
 and model execution with a bounded number of iterations.
 
+## MCP tool
+
+The same support-question workflow is available as the `ask` MCP tool over Streamable
+HTTP at `http://localhost:8000/mcp`. It accepts `tenant_id`, `question`, and an optional
+`idempotency_key`, and returns an answer with its knowledge sources. For VS Code, add this
+to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "billforge": {
+      "type": "http",
+      "url": "http://localhost:8000/mcp"
+    }
+  }
+}
+```
+
+The official `mcp` Python SDK is a runtime dependency because it implements the MCP
+protocol, Streamable HTTP transport, and tool input/output handling. MCP host validation
+allows loopback hosts by default; set `MCP_ALLOWED_HOSTS` to a comma-separated list of
+the exact host patterns when serving it under another hostname. This endpoint, like the
+existing API, does not authenticate callers. Keep it behind a trusted network or an
+authentication proxy; the tenant ID is not an authorization credential.
+
 ## What to deliver
 
 ### 1. `FINDINGS.md`

@@ -10,6 +10,7 @@ from app.clients.llm import LLMClient
 from app.config import get_settings
 from app.internal.db import create_pool
 from app.middleware.metrics import MetricsMiddleware
+from app.mcp_server import create_mcp_server, create_transport_security
 from app.routers import ask, health
 
 
@@ -31,13 +32,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.llm = LLMClient(model)
     app.state.embedder = EmbeddingClient(embedding_http)
     try:
-        yield
+        async with mcp.session_manager.run():
+            yield
     finally:
         await embedding_http.aclose()
         await app.state.pool.close()
 
 
 app = FastAPI(title="Billforge Support Copilot", lifespan=lifespan)
+mcp = create_mcp_server(app)
 app.add_middleware(MetricsMiddleware)
 app.include_router(health.router)
 app.include_router(ask.router, prefix="/v1")
+app.mount(
+    "/mcp",
+    mcp.streamable_http_app(
+        streamable_http_path="/",
+        transport_security=create_transport_security(),
+    ),
+)

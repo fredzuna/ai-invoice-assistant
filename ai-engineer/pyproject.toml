@@ -16,6 +16,7 @@ dependencies = [
     "langchain-ollama>=1.0,<2",
     "ollama>=0.6,<1",
     "langchain>=1.0,<2",
+    "mcp>=2,<3",
 ]
 
 [project.optional-dependencies]

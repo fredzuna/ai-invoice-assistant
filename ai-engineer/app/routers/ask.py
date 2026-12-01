@@ -29,6 +29,24 @@ def _unique_sources(chunks: list[RetrievedChunk]) -> list[Source]:
     return sources
 
 
+async def answer_question(
+    body: AskRequest,
+    pool: AsyncConnectionPool,
+    llm: LLMClient,
+    embedder: EmbeddingClient,
+    idempotency_key: str | None = None,
+) -> AskResponse:
+    result = await run_agent(
+        tenant_id=body.tenant_id,
+        question=body.question,
+        pool=pool,
+        llm=llm,
+        embedder=embedder,
+        idempotency_key=idempotency_key or str(uuid4()),
+    )
+    return AskResponse(answer=result.answer, sources=_unique_sources(result.sources))
+
+
 @router.post("/ask", response_model=AskResponse)
 async def ask(
     body: AskRequest,
@@ -38,14 +56,12 @@ async def ask(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> AskResponse:
     try:
-        result = await run_agent(
-            tenant_id=body.tenant_id,
-            question=body.question,
+        return await answer_question(
+            body=body,
             pool=pool,
             llm=llm,
             embedder=embedder,
-            idempotency_key=idempotency_key or str(uuid4()),
+            idempotency_key=idempotency_key,
         )
     except UpstreamError as exc:
         raise HTTPException(status_code=502, detail="model service unavailable") from exc
-    return AskResponse(answer=result.answer, sources=_unique_sources(result.sources))
