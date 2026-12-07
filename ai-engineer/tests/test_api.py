@@ -1,8 +1,15 @@
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
 import httpx
+import jwt
 import pytest
-from mcp import Client
+from cryptography.hazmat.primitives.asymmetric import rsa
 from psycopg_pool import AsyncConnectionPool
 
+from app import auth
+from app.agent import loop as agent_loop
 from app.agent.intent import Intent, classify_intent
 from app.agent.loop import MAX_ITERATIONS, run_agent
 from app.agent.tools import (
@@ -12,8 +19,11 @@ from app.agent.tools import (
     execute_tool,
     tool_schemas,
 )
+from app.auth import InvalidAuth0Token, get_current_user, validate_auth0_token
+from app.clients import mcp_auth
 from app.clients.embeddings import EmbeddingClient
-from app.main import app, mcp
+from app.config import Settings, get_settings
+from app.main import app
 from app.rag.chunker import chunk_text
 from app.rag.ingest import DocumentIn, ingest_document
 from app.rag.search import TOP_K, search
@@ -34,74 +44,216 @@ async def test_ask_contract(client: httpx.AsyncClient) -> None:
     assert all(s["document_id"].startswith("acme-") for s in body["sources"])
 
 
-async def test_mcp_ask_tool(
-    seeded: AsyncConnectionPool,
-    embedder: EmbeddingClient,
+async def test_ask_requires_auth0_bearer_token(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth_override = app.dependency_overrides.pop(get_current_user)
+    monkeypatch.setattr(
+        auth,
+        "get_settings",
+        lambda: replace(
+            get_settings(),
+            auth0_domain=None,
+            auth0_audience=None,
+            auth0_issuer=None,
+        ),
+    )
+    try:
+        missing = await client.post(
+            "/v1/ask",
+            json={"tenant_id": "acme", "question": "What is the refund policy?"},
+        )
+        unconfigured = await client.post(
+            "/v1/ask",
+            headers={"Authorization": "Bearer token"},
+            json={"tenant_id": "acme", "question": "What is the refund policy?"},
+        )
+    finally:
+        app.dependency_overrides[get_current_user] = auth_override
+
+    assert missing.status_code == 401
+    assert missing.headers["www-authenticate"] == "Bearer"
+    assert unconfigured.status_code == 503
+
+
+def test_auth0_token_verifies_signature_audience_and_issuer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(app.state, "pool", seeded, raising=False)
-    monkeypatch.setattr(
-        app.state,
-        "llm",
-        llm_client(
-            lambda _: {
-                "role": "assistant",
-                "content": "Refunds are available within 30 days.",
-            }
-        ),
-        raising=False,
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+    settings = replace(
+        get_settings(),
+        auth0_domain="tenant.example",
+        auth0_audience="https://api.example",
+        auth0_issuer="https://tenant.example/",
     )
-    monkeypatch.setattr(app.state, "embedder", embedder, raising=False)
 
-    async with Client(mcp) as mcp_client:
-        result = await mcp_client.call_tool(
-            "ask",
-            {"tenant_id": "acme", "question": "What is the refund policy?"},
+    class StaticJwksClient:
+        def get_signing_key_from_jwt(self, token: str) -> SimpleNamespace:
+            return SimpleNamespace(key=public_key)
+
+    monkeypatch.setattr(auth, "_get_jwks_client", lambda _: StaticJwksClient())
+
+    def create_token(
+        *, audience: str, issuer: str, key: rsa.RSAPrivateKey = private_key
+    ) -> str:
+        return jwt.encode(
+            {
+                "sub": "auth0|customer",
+                "aud": audience,
+                "iss": issuer,
+                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+            },
+            key,
+            algorithm="RS256",
+            headers={"kid": "test-key"},
         )
-        invalid_result = await mcp_client.call_tool(
-            "ask",
-            {"tenant_id": "ACME; DROP TABLE", "question": "What is the refund policy?"},
-        )
 
-    assert result.structured_content is not None
-    assert result.structured_content["answer"] == "Refunds are available within 30 days."
-    assert result.structured_content["sources"][0]["document_id"] == "acme-policy-001"
-    assert invalid_result.is_error
+    valid_token = create_token(
+        audience="https://api.example",
+        issuer="https://tenant.example/",
+    )
+    assert validate_auth0_token(valid_token, settings)["sub"] == "auth0|customer"
+
+    invalid_tokens = [
+        create_token(audience="https://other.example", issuer="https://tenant.example/"),
+        create_token(audience="https://api.example", issuer="https://other.example/"),
+        jwt.encode(
+            {
+                "sub": "auth0|customer",
+                "aud": "https://api.example",
+                "iss": "https://tenant.example/",
+            },
+            private_key,
+            algorithm="RS256",
+            headers={"kid": "test-key"},
+        ),
+        jwt.encode(
+            {
+                "sub": "auth0|customer",
+                "aud": "https://api.example",
+                "iss": "https://tenant.example/",
+                "exp": datetime.now(timezone.utc) - timedelta(minutes=5),
+            },
+            private_key,
+            algorithm="RS256",
+            headers={"kid": "test-key"},
+        ),
+        create_token(
+            audience="https://api.example",
+            issuer="https://tenant.example/",
+            key=rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        ),
+    ]
+    for token in invalid_tokens:
+        with pytest.raises(InvalidAuth0Token):
+            validate_auth0_token(token, settings)
 
 
-async def test_mcp_ask_knowledge_tool(
-    seeded: AsyncConnectionPool,
-    embedder: EmbeddingClient,
+async def test_ask_uses_backend_auth0_token_for_mcp(
+    client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(app.state, "pool", seeded, raising=False)
-    monkeypatch.setattr(
-        app.state,
-        "llm",
-        llm_client(
-            lambda _: {
-                "role": "assistant",
-                "content": "Refunds are available within 30 days.",
+    settings = replace(get_settings(), mcp_server_url="http://mcp.test/mcp")
+    monkeypatch.setattr(agent_loop, "get_settings", lambda: settings)
+
+    async def backend_access_token(_: Settings) -> str:
+        return "backend-mcp-access-token"
+
+    monkeypatch.setattr(agent_loop, "get_mcp_access_token", backend_access_token)
+    mcp_calls = []
+
+    class FakeMCPClient:
+        def __init__(self, url: str, *, headers: dict[str, str]) -> None:
+            mcp_calls.append((url, headers))
+
+        async def __aenter__(self) -> "FakeMCPClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def call_tool(
+            self, name: str, arguments: dict[str, str]
+        ) -> SimpleNamespace:
+            assert name == "ask_knowledge"
+            assert arguments == {
+                "tenant_id": "acme",
+                "question": "What is the refund policy?",
             }
-        ),
-        raising=False,
+            return SimpleNamespace(
+                is_error=False,
+                structured_content={
+                    "answer": "Refunds are available within 30 days.",
+                    "sources": [],
+                },
+            )
+
+    monkeypatch.setattr(agent_loop, "Client", FakeMCPClient)
+    response = await client.post(
+        "/v1/ask",
+        headers={"Authorization": "Bearer frontend-user-token"},
+        json={"tenant_id": "acme", "question": "What is the refund policy?"},
     )
-    monkeypatch.setattr(app.state, "embedder", embedder, raising=False)
 
-    async with Client(mcp) as mcp_client:
-        result = await mcp_client.call_tool(
-            "ask_knowledge",
-            {"tenant_id": "acme", "question": "What is the refund policy?"},
+    assert response.status_code == 200
+    assert mcp_calls == [
+        (
+            "http://mcp.test/mcp",
+            {"Authorization": "Bearer backend-mcp-access-token"},
         )
-        invalid_result = await mcp_client.call_tool(
-            "ask_knowledge",
-            {"tenant_id": "ACME; DROP TABLE", "question": "What is the refund policy?"},
-        )
+    ]
 
-    assert result.structured_content is not None
-    assert result.structured_content["answer"] == "Refunds are available within 30 days."
-    assert result.structured_content["sources"][0]["document_id"] == "acme-policy-001"
-    assert invalid_result.is_error
+
+async def test_mcp_access_token_uses_client_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = replace(
+        get_settings(),
+        auth0_domain="tenant.example",
+        auth0_audience="https://api.example",
+        mcp_auth0_client_id="backend-client",
+        mcp_auth0_client_secret="backend-secret",
+    )
+    requests = []
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, str]:
+            return {"access_token": "backend-mcp-access-token"}
+
+    class FakeHTTPClient:
+        def __init__(self, *, timeout: float) -> None:
+            assert timeout == 10
+
+        async def __aenter__(self) -> "FakeHTTPClient":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def post(self, url: str, *, json: dict[str, str]) -> FakeResponse:
+            requests.append((url, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(mcp_auth.httpx, "AsyncClient", FakeHTTPClient)
+
+    token = await mcp_auth.get_mcp_access_token(settings)
+
+    assert token == "backend-mcp-access-token"
+    assert requests == [
+        (
+            "https://tenant.example/oauth/token",
+            {
+                "grant_type": "client_credentials",
+                "client_id": "backend-client",
+                "client_secret": "backend-secret",
+                "audience": "https://api.example",
+            },
+        )
+    ]
 
 
 async def test_agent_result_shape(

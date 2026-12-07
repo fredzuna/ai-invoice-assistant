@@ -14,6 +14,7 @@
         "8080"
       ],
       "cwd": "${workspaceFolder}/ai-engineer",
+      "envFile": "${workspaceFolder}/ai-engineer/.env",
       "env": {
         "DATABASE_URL": "postgresql://billforge:billforge@localhost:5432/billforge",
         "OLLAMA_BASE_URL": "http://127.0.0.1:11435",
@@ -33,7 +34,8 @@
         "--port",
         "8085"
       ],
-      "cwd": "${workspaceFolder}/ai-engineer",
+      "cwd": "${workspaceFolder}/ai-mcp-invoice",
+      "envFile": "${workspaceFolder}/ai-mcp-invoice/.env",
       "env": {
         "DATABASE_URL": "postgresql://billforge:billforge@localhost:5432/billforge",
         "OLLAMA_BASE_URL": "http://127.0.0.1:11435",

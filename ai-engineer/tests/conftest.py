@@ -20,6 +20,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from psycopg_pool import AsyncConnectionPool
 
+from app.auth import get_current_user
 from app.clients.embeddings import EmbeddingClient
 from app.clients.llm import LLMClient
 from app.config import EMBEDDING_DIM
@@ -203,6 +204,7 @@ async def client(
     app.dependency_overrides[get_pool] = lambda: seeded
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_llm] = lambda: llm_client(final_answer)
+    app.dependency_overrides[get_current_user] = lambda: {"sub": "test|customer"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         yield http

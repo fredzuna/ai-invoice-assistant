@@ -1,8 +1,19 @@
 {
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "auth0-access-token",
+      "description": "Auth0 access token for the Billforge MCP server",
+      "password": true
+    }
+  ],
   "servers": {
     "billforge": {
       "type": "http",
-      "url": "http://localhost:8085/mcp"
+      "url": "http://localhost:8085/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:auth0-access-token}"
+      }
     }
   }
 }

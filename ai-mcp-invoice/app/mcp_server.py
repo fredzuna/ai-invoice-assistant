@@ -2,16 +2,73 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from uuid import uuid4
 
 from fastapi import FastAPI
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
+from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 
+from app.agent.knowledge import KNOWLEDGE_SYSTEM_PROMPT, generate_knowledge_answer
+from app.agent.loop import run_agent
+from app.clients.embeddings import EmbeddingClient
 from app.clients.errors import UpstreamError
-from app.routers.ask import answer_knowledge_question, answer_question
-from app.schemas import AskRequest
+from app.clients.llm import LLMClient
+from app.rag.search import RetrievedChunk
+from app.schemas import AskRequest, AskResponse, Source
+
+
+def _unique_sources(chunks: list[RetrievedChunk]) -> list[Source]:
+    seen: set[str] = set()
+    sources: list[Source] = []
+    for chunk in chunks:
+        if chunk.document_id in seen:
+            continue
+        seen.add(chunk.document_id)
+        sources.append(
+            Source(document_id=chunk.document_id, title=chunk.title, score=round(chunk.score, 4))
+        )
+    return sources
+
+
+async def answer_question(
+    body: AskRequest,
+    pool: AsyncConnectionPool,
+    llm: LLMClient,
+    embedder: EmbeddingClient,
+    idempotency_key: str | None = None,
+) -> AskResponse:
+    result = await run_agent(
+        tenant_id=body.tenant_id,
+        question=body.question,
+        pool=pool,
+        llm=llm,
+        embedder=embedder,
+        idempotency_key=idempotency_key or str(uuid4()),
+    )
+    return AskResponse(answer=result.answer, sources=_unique_sources(result.sources))
+
+
+async def answer_knowledge_question(
+    body: AskRequest,
+    pool: AsyncConnectionPool,
+    llm: LLMClient,
+    embedder: EmbeddingClient,
+) -> AskResponse:
+    answer, chunks = await generate_knowledge_answer(
+        pool=pool,
+        embedder=embedder,
+        llm=llm,
+        tenant_id=body.tenant_id,
+        question=body.question,
+        messages=[
+            {"role": "system", "content": KNOWLEDGE_SYSTEM_PROMPT},
+            {"role": "user", "content": f"Customer question:\n{body.question}"},
+        ],
+    )
+    return AskResponse(answer=answer, sources=_unique_sources(chunks))
 
 
 def create_mcp_server(app: FastAPI) -> MCPServer:

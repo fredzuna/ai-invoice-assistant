@@ -6,6 +6,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.agent.knowledge import KNOWLEDGE_SYSTEM_PROMPT, generate_knowledge_answer
 from app.agent.loop import run_agent
+from app.auth import get_current_user
 from app.clients.embeddings import EmbeddingClient
 from app.clients.errors import UpstreamError
 from app.clients.llm import LLMClient
@@ -13,7 +14,7 @@ from app.dependencies import get_embedder, get_llm, get_pool
 from app.rag.search import RetrievedChunk
 from app.schemas import AskRequest, AskResponse, Source
 
-router = APIRouter(tags=["ask"])
+router = APIRouter(tags=["ask"], dependencies=[Depends(get_current_user)])
 
 
 def _unique_sources(chunks: list[RetrievedChunk]) -> list[Source]:

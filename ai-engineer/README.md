@@ -18,7 +18,10 @@ database migrations, and load demo data:
 
 ```bash
 bin/setup.sh
-curl -s localhost:8080/v1/ask -H 'Content-Type: application/json' -d '{"tenant_id":"acme","question":"What is the refund policy for annual plans?"}'
+curl -s localhost:8080/v1/ask \
+  -H 'Authorization: Bearer <access-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"tenant_id":"acme","question":"What is the refund policy for annual plans?"}'
 ```
 
 On Windows, run this from Git Bash, or enable Docker Desktop integration for your WSL
@@ -40,7 +43,8 @@ bin/setup.sh
 ```
 
 Open **Run and Debug**, select **Run API and MCP locally**, and press **F5**.
-This starts FastAPI on port `8080` and MCP on port `8085` as separate processes.
+This starts FastAPI on port `8080` from `ai-engineer/` and MCP on port `8085`
+from the independent `ai-mcp-invoice/` project.
 Set breakpoints in the app (for example, in `app/routers/ask.py`) and send
 a request to `http://localhost:8080/v1/ask`. Both launch configurations connect to the Compose Ollama
 container through `http://127.0.0.1:11435`. This avoids accidentally using a
@@ -48,6 +52,11 @@ separate Ollama installation on the host. The Compose Ollama port is bound only
 to the local machine, as is the embedding service port used by the host-run
 debugger. The debugger also uses a Selector event loop on Windows for Psycopg
 compatibility. PostgreSQL, Ollama, and the embedding service stay in Docker.
+The local API debug configuration loads variables from `ai-engineer/.env`; the
+MCP debug configuration loads variables from `ai-mcp-invoice/.env`. Add Auth0
+settings to both files when using authenticated endpoints. Docker Compose also
+reads `ai-engineer/.env` for its `${VARIABLE}` substitutions.
+Keep `.env` private and do not commit credentials.
 If you already ran `bin/setup.sh`, stop the Compose API and MCP containers before
 launching both services locally to avoid port conflicts:
 
@@ -65,6 +74,27 @@ and model execution with a bounded number of iterations.
 
 ## MCP tools
 
+The REST API's `/v1` endpoints and standalone MCP `/mcp` endpoint require an
+Auth0 access token. Set `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, and
+`AUTH0_ISSUER` in the API and MCP environments.
+`AUTH0_DOMAIN` is your Auth0 tenant or custom domain (with or without `https://`);
+the audience and issuer must exactly match the values used when issuing the
+access token. Send the token as `Authorization: Bearer <access-token>` when
+calling the REST API.
+Tokens are checked against the domain's JWKS and must have a valid RS256
+signature, issuer, audience, and expiration. `/health` remains public for
+service health checks. In Docker Compose these values are passed through from
+the host environment. `/v1` and MCP requests return `503` if Auth0 settings are
+missing. The API uses its own Auth0 machine-to-machine credentials to obtain a
+separate access token when calling its configured MCP server. Set
+`MCP_AUTH0_CLIENT_ID` and `MCP_AUTH0_CLIENT_SECRET` on the API, and authorize
+that Auth0 machine-to-machine application for `AUTH0_AUDIENCE`. The API still
+requires caller authentication; the caller's token is not forwarded to MCP.
+This authenticates the token only: the request's `tenant_id` is not yet matched
+to an Auth0 claim and must not be treated as an authorization boundary. The
+direct `PyJWT[crypto]` dependency provides JWT parsing and RS256/JWKS
+signature checks.
+
 The API runs separately at `http://localhost:8080`, and the support-question
 workflow is available as the `ask` MCP tool over Streamable HTTP at
 `http://localhost:8085/mcp` from the standalone MCP service. It accepts
@@ -72,31 +102,48 @@ workflow is available as the `ask` MCP tool over Streamable HTTP at
 with its knowledge sources.
 
 The `ask_knowledge` tool accepts `tenant_id` and `question` and answers using
-tenant-scoped knowledge sources only; it does not perform billing actions. For VS Code,
-add this to `.vscode/mcp.json`:
+tenant-scoped knowledge sources only; it does not perform billing actions. For
+VS Code, configure the MCP server to prompt for an Auth0 access token:
 
 ```json
 {
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "auth0-access-token",
+      "description": "Auth0 access token for the Billforge MCP server",
+      "password": true
+    }
+  ],
   "servers": {
     "billforge": {
       "type": "http",
-      "url": "http://localhost:8085/mcp"
+      "url": "http://localhost:8085/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:auth0-access-token}"
+      }
     }
   }
 }
 ```
 
-Docker Compose starts FastAPI on port `8080` and the standalone MCP service on
-port `8085` by default. Override the host ports with `API_PORT` or `MCP_PORT` if
-needed. The API and MCP service are separate processes; the MCP service is only
-available at `http://localhost:8085/mcp`.
+Docker Compose starts FastAPI on port `8080` from `ai-engineer/` and the
+independently packaged MCP service on port `8085` from `ai-mcp-invoice/`.
+Override the host ports with `API_PORT` or `MCP_PORT` if needed. The MCP service
+is only available at `http://localhost:8085/mcp`. Each project has its own
+source, dependency manifest, and container image; both connect to the same
+PostgreSQL database through `DATABASE_URL`. To run MCP separately, use the
+Compose configuration in `ai-mcp-invoice/` and set `DATABASE_URL` to that
+database.
+Set `MCP_SERVER_URL` to point the API at an external MCP server. Docker Compose
+defaults it to `http://mcp:8085/mcp`.
 
 The official `mcp` Python SDK is a runtime dependency because it implements the MCP
 protocol, Streamable HTTP transport, and tool input/output handling. MCP host validation
 allows loopback hosts by default; set `MCP_ALLOWED_HOSTS` to a comma-separated list of
-the exact host patterns when serving it under another hostname. This endpoint, like the
-existing API, does not authenticate callers. Keep it behind a trusted network or an
-authentication proxy; the tenant ID is not an authorization credential.
+the exact host patterns when serving it under another hostname. An Auth0
+access token is required to call the MCP endpoint. A tenant ID is a routing
+value, not an authorization credential.
 
 ## What to deliver
 

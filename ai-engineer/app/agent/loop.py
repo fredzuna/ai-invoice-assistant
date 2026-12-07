@@ -13,19 +13,19 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
+from mcp import Client
 from ollama import ResponseError
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.intent import Intent, classify_intent
-from app.agent.knowledge import (
-    KNOWLEDGE_SYSTEM_PROMPT,
-    generate_knowledge_answer,
-)
+from app.agent.knowledge import KNOWLEDGE_SYSTEM_PROMPT, generate_knowledge_answer
 from app.agent.prompts import build_messages
 from app.agent.tools import create_agent_tools
 from app.clients.embeddings import EmbeddingClient
 from app.clients.errors import UpstreamError
 from app.clients.llm import LLMClient
+from app.clients.mcp_auth import get_mcp_access_token
+from app.config import get_settings
 from app.middleware.metrics import record_llm_call, record_tokens
 from app.rag.search import RetrievedChunk
 from app.services.billing import BillingService
@@ -62,6 +62,8 @@ async def run_agent(
     idempotency_key: str | None = None,
 ) -> AgentResult:
     billing_service = BillingService(pool)
+    settings = get_settings()
+    mcp_server_url = settings.mcp_server_url
 
     def classify_request(state: AgentState) -> dict[str, Any]:
         intent = classify_intent(state["question"])
@@ -122,14 +124,42 @@ async def run_agent(
         }
 
     async def generate_knowledge_response(state: AgentState) -> dict[str, Any]:
-        answer, chunks = await generate_knowledge_answer(
-            pool=pool,
-            embedder=embedder,
-            llm=llm,
-            tenant_id=state["tenant_id"],
-            question=state["question"],
-            messages=state["messages"],
-        )
+        if mcp_server_url is not None:
+            access_token = await get_mcp_access_token(settings)
+            headers = {"Authorization": f"Bearer {access_token}"}
+            async with Client(mcp_server_url, headers=headers) as mcp_client:
+                result = await mcp_client.call_tool(
+                    "ask_knowledge",
+                    {
+                        "tenant_id": state["tenant_id"],
+                        "question": state["question"],
+                    },
+                )
+            if result.is_error:
+                raise UpstreamError("knowledge MCP tool request failed")
+            payload = result.structured_content
+            if payload is None:
+                raise UpstreamError("knowledge MCP tool returned no result")
+            answer = str(payload["answer"])
+            chunks = [
+                RetrievedChunk(
+                    chunk_id=0,
+                    document_id=source["document_id"],
+                    title=source["title"],
+                    content="",
+                    score=float(source["score"]),
+                )
+                for source in payload["sources"]
+            ]
+        else:
+            answer, chunks = await generate_knowledge_answer(
+                pool=pool,
+                embedder=embedder,
+                llm=llm,
+                tenant_id=state["tenant_id"],
+                question=state["question"],
+                messages=state["messages"],
+            )
         return {
             "messages": [AIMessage(content=answer)],
             "iterations": 1,
