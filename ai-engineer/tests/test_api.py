@@ -6,6 +6,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from psycopg_pool import AsyncConnectionPool
 
 from app import auth
@@ -28,7 +29,24 @@ from app.rag.chunker import chunk_text
 from app.rag.ingest import DocumentIn, ingest_document
 from app.rag.search import TOP_K, search
 from app.services.billing import BillingService
+from app.services.tenant_access import resolve_tenant_id
 from tests.conftest import fake_embedding, llm_client
+
+
+async def test_resolve_tenant_id_requires_membership(
+    seeded: AsyncConnectionPool,
+) -> None:
+    async with seeded.connection() as conn:
+        await conn.execute(
+            "INSERT INTO tenant_memberships (auth0_subject, tenant_id) "
+            "VALUES ('auth0|mapped-user', 'acme')"
+        )
+
+    assert await resolve_tenant_id(seeded, "auth0|mapped-user") == "acme"
+
+    with pytest.raises(HTTPException) as exc_info:
+        await resolve_tenant_id(seeded, "auth0|unmapped-user")
+    assert exc_info.value.status_code == 403
 
 
 async def test_ask_contract(client: httpx.AsyncClient) -> None:
