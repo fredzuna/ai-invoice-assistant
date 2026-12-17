@@ -28,6 +28,7 @@ from app.clients.mcp_auth import get_mcp_access_token
 from app.config import get_settings
 from app.middleware.metrics import record_llm_call, record_tokens
 from app.rag.search import RetrievedChunk
+from app.schemas import Message
 from app.services.billing import BillingService
 
 MAX_ITERATIONS = 3
@@ -59,6 +60,7 @@ async def run_agent(
     pool: AsyncConnectionPool,
     llm: LLMClient,
     embedder: EmbeddingClient,
+    history: list[Message] | None = None,
     idempotency_key: str | None = None,
 ) -> AgentResult:
     billing_service = BillingService(pool)
@@ -74,6 +76,14 @@ async def run_agent(
             ]
         else:
             messages = build_messages(state["question"])
+        prior_messages = [
+            {"role": item.role, "content": item.content}
+            for item in (history or [])
+        ]
+        if intent is Intent.KNOWLEDGE:
+            messages = [messages[0], *prior_messages, messages[1]]
+        else:
+            messages = [messages[0], *prior_messages, messages[1]]
         return {"intent": intent, "messages": messages}
 
     async def run_tool_agent(
@@ -175,7 +185,7 @@ async def run_agent(
             pool,
             state["tenant_id"],
             billing_service=billing_service,
-            allowed_tools=allowed_tools,
+            allowed_tools=allowed_tools[state["intent"]],
             idempotency_key=idempotency_key,
         )
         return await run_tool_agent(

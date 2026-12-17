@@ -37,17 +37,17 @@ verify that the previous completed turns reach the AI service as context.
 
 ### Tests for User Story 1
 
-- [ ] T005 [P] [US1] Add client tests for valid chat submission, pending state, ordered user/assistant messages, and the same-origin request contract in `ai-client-invoice/tests/chat/chat-panel.test.tsx` and `ai-client-invoice/tests/chat/chat-route.test.ts`.
-- [ ] T006 [P] [US1] Add FastAPI tests for a mapped Auth0 subject, valid question/history request, and idempotency forwarding in `ai-engineer/tests/test_api.py`.
+- [X] T005 [P] [US1] Add client tests for valid chat submission, pending state, ordered user/assistant messages, and the same-origin request contract in `ai-client-invoice/tests/chat/chat-panel.test.tsx` and `ai-client-invoice/tests/chat/chat-route.test.ts`.
+- [X] T006 [P] [US1] Add FastAPI tests for a mapped Auth0 subject, valid question/history request, and idempotency forwarding in `ai-engineer/tests/test_api.py`.
 
 ### Implementation for User Story 1
 
-- [ ] T007 [P] [US1] Extend `AskRequest` in `ai-engineer/app/schemas.py` with validated prior-turn history and a temporary optional legacy `tenant_id`; enforce `Message.role` and `Message.content` rules from `ai-client-invoice/specs/001-chat-platform/data-model.md` and the 20-message bound in `ai-client-invoice/specs/001-chat-platform/contracts/chat-api.md`.
-- [ ] T008 [US1] Update `ai-engineer/app/routers/ask.py` to obtain the verified Auth0 subject, resolve the tenant through the membership lookup, reject missing mappings and conflicting legacy tenant IDs, and pass the resolved tenant plus validated history to the agent. Keep `Idempotency-Key` connected to the existing billing action.
-- [ ] T009 [P] [US1] Update `run_agent` in `ai-engineer/app/agent/loop.py` to initialize model context from the supplied completed prior user/assistant turns before the current question, while keeping system prompts and tool messages service-controlled.
-- [ ] T010 [P] [US1] Implement `POST /api/chat` in `ai-client-invoice/src/app/api/chat/route.ts`: validate the browser contract, require the Auth0 session, retrieve the access token for the configured audience server-side, forward the question/history and `submission_id` as `Idempotency-Key` to `/v1/ask`, and return the validated answer shape without exposing upstream details.
-- [ ] T011 [P] [US1] Create the in-memory chat state and transcript in `ai-client-invoice/src/components/chat/chat-panel.tsx`, implementing `Active Conversation.id`, `Active Conversation.messages`, and `Message.id`, `Message.role`, `Message.content`, `Message.status`, `Message.sequence`, and `Message.createdAt` according to `ai-client-invoice/specs/001-chat-platform/data-model.md`; show the user message immediately and an assistant pending placeholder until completion.
-- [ ] T012 [US1] Replace the placeholder dashboard content with the chat panel in `ai-client-invoice/src/app/dashboard/page.tsx`, preserving its server-side authentication check and sign-in return path.
+- [X] T007 [P] [US1] Extend `AskRequest` in `ai-engineer/app/schemas.py` with validated prior-turn history and a temporary optional legacy `tenant_id`; enforce `Message.role` and `Message.content` rules from `ai-client-invoice/specs/001-chat-platform/data-model.md` and the 20-message bound in `ai-client-invoice/specs/001-chat-platform/contracts/chat-api.md`.
+- [X] T008 [US1] Update `ai-engineer/app/routers/ask.py` to obtain the verified Auth0 subject, resolve the tenant through the membership lookup, reject missing mappings and conflicting legacy tenant IDs, and pass the resolved tenant plus validated history to the agent. Keep `Idempotency-Key` connected to the existing billing action.
+- [X] T009 [P] [US1] Update `run_agent` in `ai-engineer/app/agent/loop.py` to initialize model context from the supplied completed prior user/assistant turns before the current question, while keeping system prompts and tool messages service-controlled.
+- [X] T010 [P] [US1] Implement `POST /api/chat` in `ai-client-invoice/src/app/api/chat/route.ts`: validate the browser contract, require the Auth0 session, retrieve the access token for the configured audience server-side, forward the question/history and `submission_id` as `Idempotency-Key` to `/v1/ask`, and return the validated answer shape without exposing upstream details.
+- [X] T011 [P] [US1] Create the in-memory chat state and transcript in `ai-client-invoice/src/components/chat/chat-panel.tsx`, implementing `Active Conversation.id`, `Active Conversation.messages`, and `Message.id`, `Message.role`, `Message.content`, `Message.status`, `Message.sequence`, and `Message.createdAt` according to `ai-client-invoice/specs/001-chat-platform/data-model.md`; show the user message immediately and an assistant pending placeholder until completion.
+- [X] T012 [US1] Replace the placeholder dashboard content with the chat panel in `ai-client-invoice/src/app/dashboard/page.tsx`, preserving its server-side authentication check and sign-in return path.
 
 **Checkpoint**: The protected dashboard supports a complete authenticated
 question/answer exchange and passes prior completed turns to the service.
@@ -64,12 +64,12 @@ pixels wide without horizontal page scrolling.
 
 ### Tests for User Story 2
 
-- [ ] T013 [P] [US2] Add composer tests for Enter submission, Shift+Enter newline behavior, blank and out-of-range validation, and keyboard focus in `ai-client-invoice/tests/chat/chat-composer.test.tsx`.
+- [X] T013 [P] [US2] Add composer tests for Enter submission, Shift+Enter newline behavior, blank and out-of-range validation, and keyboard focus in `ai-client-invoice/tests/chat/chat-composer.test.tsx`.
 
 ### Implementation for User Story 2
 
-- [ ] T014 [US2] Implement multiline composition, Enter/Shift+Enter handling, visible question-length feedback, and submit-control keyboard access in `ai-client-invoice/src/components/chat/chat-panel.tsx`, applying `Message.content` constraints from `ai-client-invoice/specs/001-chat-platform/data-model.md`.
-- [ ] T015 [P] [US2] Add responsive chat layout, visible focus states, and latest-message scrolling while preserving transcript review in `ai-client-invoice/src/app/globals.css` and `ai-client-invoice/src/components/chat/chat-panel.tsx`.
+- [X] T014 [US2] Implement multiline composition, Enter/Shift+Enter handling, visible question-length feedback, and submit-control keyboard access in `ai-client-invoice/src/components/chat/chat-panel.tsx`, applying `Message.content` constraints from `ai-client-invoice/specs/001-chat-platform/data-model.md`.
+- [X] T015 [P] [US2] Add responsive chat layout, visible focus states, and latest-message scrolling while preserving transcript review in `ai-client-invoice/src/app/globals.css` and `ai-client-invoice/src/components/chat/chat-panel.tsx`.
 
 **Checkpoint**: Message composition and navigation work by keyboard and touch,
 and the layout is usable across mobile, tablet, and desktop widths.
@@ -87,13 +87,13 @@ subject is denied without tenant data.
 
 ### Tests for User Story 3
 
-- [ ] T016 [P] [US3] Add client and route tests for upstream errors, malformed/empty answers, expired authentication, safe error messages, retry identifiers, and duplicate submission prevention in `ai-client-invoice/tests/chat/chat-recovery.test.tsx` and `ai-client-invoice/tests/chat/chat-route-errors.test.ts`.
-- [ ] T017 [P] [US3] Add backend tests for missing tenant membership and conflicting legacy tenant IDs returning authorization failures without data access in `ai-engineer/tests/test_api.py`.
+- [X] T016 [P] [US3] Add client and route tests for upstream errors, malformed/empty answers, expired authentication, safe error messages, retry identifiers, and duplicate submission prevention in `ai-client-invoice/tests/chat/chat-recovery.test.tsx` and `ai-client-invoice/tests/chat/chat-route-errors.test.ts`.
+- [X] T017 [P] [US3] Add backend tests for missing tenant membership and conflicting legacy tenant IDs returning authorization failures without data access in `ai-engineer/tests/test_api.py`.
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Map service authentication, authorization, validation, and upstream failures to the documented same-origin response statuses in `ai-client-invoice/src/app/api/chat/route.ts`; do not return exception details, credentials, or token values.
-- [ ] T019 [US3] Implement chat recovery in `ai-client-invoice/src/components/chat/chat-panel.tsx`: retain failed questions, show non-sensitive actionable errors, prevent a second in-flight submission, retry with the same `Message.id`, and redirect expired sessions through `/auth/login?returnTo=%2Fdashboard`.
+- [X] T018 [US3] Map service authentication, authorization, validation, and upstream failures to the documented same-origin response statuses in `ai-client-invoice/src/app/api/chat/route.ts`; do not return exception details, credentials, or token values.
+- [X] T019 [US3] Implement chat recovery in `ai-client-invoice/src/components/chat/chat-panel.tsx`: retain failed questions, show non-sensitive actionable errors, prevent a second in-flight submission, retry with the same `Message.id`, and redirect expired sessions through `/auth/login?returnTo=%2Fdashboard`.
 
 **Checkpoint**: Users can recover from service failures or reauthenticate,
 while unmapped users cannot access tenant data.
@@ -102,7 +102,7 @@ while unmapped users cannot access tenant data.
 
 **Purpose**: Verify the integrated feature and keep setup guidance aligned.
 
-- [ ] T020 [P] Update `ai-client-invoice/specs/001-chat-platform/quickstart.md` with the final environment names, startup commands, and any implementation-specific validation notes; align `ai-client-invoice/README.md` if its setup instructions changed.
+- [X] T020 [P] Update `ai-client-invoice/specs/001-chat-platform/quickstart.md` with the final environment names, startup commands, and any implementation-specific validation notes; align `ai-client-invoice/README.md` if its setup instructions changed.
 - [ ] T021 Run client tests, lint, typecheck, and production build using `ai-client-invoice/package.json`, run the AI service tests from `ai-engineer/pyproject.toml`, and complete the authentication, tenant-isolation, follow-up, retry, and responsive checks in `ai-client-invoice/specs/001-chat-platform/quickstart.md`.
 
 ## Dependencies & Execution Order

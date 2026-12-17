@@ -28,6 +28,8 @@ from app.main import app
 from app.rag.chunker import chunk_text
 from app.rag.ingest import DocumentIn, ingest_document
 from app.rag.search import TOP_K, search
+from app.routers import ask as ask_router
+from app.schemas import Message
 from app.services.billing import BillingService
 from app.services.tenant_access import resolve_tenant_id
 from tests.conftest import fake_embedding, llm_client
@@ -47,6 +49,88 @@ async def test_resolve_tenant_id_requires_membership(
     with pytest.raises(HTTPException) as exc_info:
         await resolve_tenant_id(seeded, "auth0|unmapped-user")
     assert exc_info.value.status_code == 403
+
+
+async def test_mapped_subject_accepts_history_and_forwards_idempotency(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict] = []
+
+    async def capture_agent(**kwargs: object) -> SimpleNamespace:
+        calls.append(kwargs)
+        return SimpleNamespace(answer="The invoice is open.", sources=[], iterations=1)
+
+    monkeypatch.setattr(ask_router, "run_agent", capture_agent)
+
+    response = await client.post(
+        "/v1/ask",
+        headers={"Idempotency-Key": "chat-message-uuid"},
+        json={
+            "question": "What is the latest status?",
+            "history": [
+                {"role": "user", "content": "What is invoice INV-ACME-0001?"},
+                {"role": "assistant", "content": "It is open."},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    assert calls[0]["tenant_id"] == "acme"
+    assert calls[0]["idempotency_key"] == "chat-message-uuid"
+    assert [item.model_dump() for item in calls[0]["history"]] == [
+        {"role": "user", "content": "What is invoice INV-ACME-0001?"},
+        {"role": "assistant", "content": "It is open."},
+    ]
+
+
+async def test_conflicting_legacy_tenant_is_denied(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/v1/ask",
+        json={
+            "tenant_id": "globex",
+            "question": "What is the refund policy?",
+            "history": [],
+        },
+    )
+    assert response.status_code == 403
+
+
+async def test_tenant_denials_stop_before_agent_data_access(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_calls: list[dict] = []
+
+    async def record_agent_call(**kwargs: object) -> SimpleNamespace:
+        agent_calls.append(kwargs)
+        return SimpleNamespace(answer="must not run", sources=[], iterations=1)
+
+    monkeypatch.setattr(ask_router, "run_agent", record_agent_call)
+    original_user_dependency = app.dependency_overrides[get_current_user]
+    app.dependency_overrides[get_current_user] = lambda: {"sub": "test|unmapped"}
+    try:
+        missing_membership = await client.post(
+            "/v1/ask",
+            json={"question": "What is the refund policy?", "history": []},
+        )
+    finally:
+        app.dependency_overrides[get_current_user] = original_user_dependency
+
+    conflicting_tenant = await client.post(
+        "/v1/ask",
+        json={
+            "tenant_id": "globex",
+            "question": "What is the refund policy?",
+            "history": [],
+        },
+    )
+
+    assert missing_membership.status_code == 403
+    assert conflicting_tenant.status_code == 403
+    assert agent_calls == []
 
 
 async def test_ask_contract(client: httpx.AsyncClient) -> None:
@@ -309,6 +393,40 @@ async def test_agent_result_shape(
     assert result.sources == []
 
 
+async def test_agent_places_prior_turns_before_current_question(
+    seeded: AsyncConnectionPool,
+    embedder: EmbeddingClient,
+) -> None:
+    calls: list[dict] = []
+
+    def reply(payload: dict) -> dict:
+        calls.append(payload)
+        return {"role": "assistant", "content": "The invoice is open."}
+
+    await run_agent(
+        tenant_id="acme",
+        question="What is the status of INV-ACME-0001?",
+        history=[
+            Message(role="user", content="What is invoice INV-ACME-0001?"),
+            Message(role="assistant", content="It is open."),
+        ],
+        pool=seeded,
+        llm=llm_client(reply),
+        embedder=embedder,
+    )
+
+    model_messages = calls[0]["messages"]
+    assert [message["role"] for message in model_messages] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
+    assert model_messages[1]["content"] == "What is invoice INV-ACME-0001?"
+    assert model_messages[2]["content"] == "It is open."
+    assert model_messages[3]["content"] == "Customer question:\nWhat is the status of INV-ACME-0001?"
+
+
 async def test_credit_agent_executes_issue_credit_automatically(
     seeded: AsyncConnectionPool, embedder: EmbeddingClient
 ) -> None:
@@ -565,7 +683,7 @@ async def test_metrics_headers_present(client: httpx.AsyncClient) -> None:
 async def test_invalid_input_returns_4xx(client: httpx.AsyncClient) -> None:
     empty = {"tenant_id": "acme", "question": ""}
     assert (await client.post("/v1/ask", json=empty)).status_code == 422
-    assert (await client.post("/v1/ask", json={"question": "hello there"})).status_code == 422
+    assert (await client.post("/v1/ask", json={"question": "hi"})).status_code == 422
     bad_tenant = {"tenant_id": "ACME; DROP TABLE", "question": "hello there"}
     assert (await client.post("/v1/ask", json=bad_tenant)).status_code == 422
     assert (await client.post("/v1/ask", content=b"not json")).status_code in (400, 422)

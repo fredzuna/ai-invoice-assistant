@@ -15,6 +15,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Billforge Support Copilot", lifespan=lifespan)
-app.add_middleware(MetricsMiddleware)
+#app.add_middleware(MetricsMiddleware)
 app.include_router(health.router)
 app.include_router(ask.router, prefix="/v1")

@@ -166,6 +166,10 @@ async def seeded(pool: AsyncConnectionPool, embedder: EmbeddingClient) -> AsyncC
         for tenant in ("acme", "globex"):
             await conn.execute("INSERT INTO tenants (id, name) VALUES (%s, %s)", (tenant, tenant))
         await conn.execute(
+            "INSERT INTO tenant_memberships (auth0_subject, tenant_id) "
+            "VALUES ('test|customer', 'acme')"
+        )
+        await conn.execute(
             "INSERT INTO invoices (id, tenant_id, customer_name, amount_cents, currency, status,"
             " issued_date, due_date) VALUES ('INV-ACME-0001', 'acme', 'Northwind', 12000, 'USD',"
             " 'open', '2026-01-10', '2026-02-09')"
